@@ -374,8 +374,9 @@ Rules:
 # second, link-poor one at the bottom ("Section menu | Main menu"). On a
 # Kindle that is the wrong way round for one-handed reading: you reach the
 # end of the article with your thumb, and Previous/Next sit at the far side
-# of the page. rebuild_navbars() removes the top bar and replaces the
-# bottom one with a large bar: Previous on the left, Next on the right.
+# of the page. rebuild_navbars() replaces both with one bar each: a large one
+# at the end (thumb reach) and a compact one at the top, Previous always on
+# the left and Next on the right.
 NAVBAR_RE = re.compile(r'<div class="calibre_navbar"[^>]*>.*?</div>\s*', re.S)
 NAV_LINK_RE = re.compile(r'<a\b([^>]*)>(.*?)</a>', re.S)
 
@@ -391,8 +392,9 @@ def _nav_target_exists(file_path, href):
 
 
 def rebuild_navbars(page_html, file_path):
-    """The article page with calibre's two navigation bars replaced by one
-    thumb-friendly bar at the end, or None if this isn't a page with calibre's
+    """The article page with calibre's two navigation bars replaced by a
+    compact one at the top and a thumb-friendly one at the end, or None if
+    this isn't a page with calibre's
     usual pair of bars (section and front pages are left alone).
 
     Next on a section's last article points at the next section's index
@@ -429,31 +431,41 @@ def rebuild_navbars(page_html, file_path):
         if links.get(key) and not _nav_target_exists(file_path, links[key]):
             links[key] = None
 
-    def side(href, text, section_text, align):
-        if not href:
-            return '<td style="width:36%%;text-align:%s"></td>' % align
-        label = section_text if "/feed_" in href else text
+    def bar(large):
+        """One bar: Previous left, menus in the middle, Next right. The one
+        at the end of the article is big (thumb reach); the one at the top is
+        a compact strip (the reader also wants the jump to the next piece
+        available right where an article starts)."""
+        size, pad = ("1.3em", "0.8em") if large else ("1.1em", "0.3em")
+
+        def side(href, text, section_text, align):
+            if not href:
+                return '<td style="width:36%%;text-align:%s"></td>' % align
+            label = section_text if "/feed_" in href else text
+            return (
+                '<td style="width:36%%;text-align:%s;padding:%s 0">'
+                '<a href="%s" style="font-weight:bold;font-size:%s">%s</a></td>'
+                % (align, pad, xml_escape(href, {'"': "&quot;"}), size, label)
+            )
+
+        middle = (
+            '<td style="width:28%%;text-align:center;padding:%s 0;font-size:0.85em">'
+            '<a href="%s">Section menu</a><br/><a href="%s">Main menu</a></td>'
+            % (pad, xml_escape(links["section"], {'"': "&quot;"}), xml_escape(links["main"], {'"': "&quot;"}))
+        )
+        frame = ('margin-top:2em;border-top:2px solid black' if large
+                 else 'margin-bottom:1em;border-bottom:1px solid black')
         return (
-            '<td style="width:36%%;text-align:%s;padding:0.8em 0">'
-            '<a href="%s" style="font-weight:bold;font-size:1.3em">%s</a></td>'
-            % (align, xml_escape(href, {'"': "&quot;"}), label)
+            '<div style="%s"><table style="width:100%%;border-collapse:collapse"><tr>%s%s%s</tr></table></div>'
+            % (frame,
+               side(links.get("prev"), "&#171; Previous", "&#171; Prev. section", "left"),
+               middle,
+               side(links.get("next"), "Next &#187;", "Next section &#187;", "right"))
         )
 
-    middle = (
-        '<td style="width:28%%;text-align:center;padding:0.8em 0;font-size:0.85em">'
-        '<a href="%s">Section menu</a><br/><a href="%s">Main menu</a></td>'
-        % (xml_escape(links["section"], {'"': "&quot;"}), xml_escape(links["main"], {'"': "&quot;"}))
-    )
-    bar = (
-        '<div style="margin-top:2em;border-top:2px solid black">'
-        '<table style="width:100%%;border-collapse:collapse"><tr>%s%s%s</tr></table></div>'
-        % (side(links.get("prev"), "&#171; Previous", "&#171; Prev. section", "left"),
-           middle,
-           side(links.get("next"), "Next &#187;", "Next section &#187;", "right"))
-    )
     # Bottom bar first (its offsets are later in the page), then the top one.
-    result = page_html[:bottom.start()] + bar + page_html[bottom.end():]
-    return result[:top.start()] + result[top.end():]
+    result = page_html[:bottom.start()] + bar(True) + page_html[bottom.end():]
+    return result[:top.start()] + bar(False) + result[top.end():]
 
 
 class MorningBrief(BasicNewsRecipe):
